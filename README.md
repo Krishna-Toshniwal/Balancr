@@ -10,12 +10,12 @@ This repository contains the completed real-time C++ engine. The offline optimiz
 
 | Area | Status |
 | --- | --- |
-| Real-time mastering engine (EQ, multiband comp, saturator, imager, limiter) | ✅ Implemented |
-| Custom JUCE UI (module views, meters, signal map, presets) | ✅ Implemented |
-| DSP regression tests (sample-rate sweeps, PDC, true peak, mono safety) | ✅ Implemented |
-| PyTorch / Diff-DSP optimizer | ⏳ Stage 2 — not in this repo |
-| JSON parameter bridge (optimizer → plugin) | ⏳ Stage 2 |
-| CI packaging / signed installers | ⏳ Planned |
+| Real-time mastering engine (EQ, multiband comp, saturator, imager, limiter) |  Implemented |
+| Custom JUCE UI (module views, meters, signal map, presets) |  Implemented |
+| DSP regression tests (sample-rate sweeps, PDC, true peak, mono safety) |  Implemented |
+| PyTorch / Diff-DSP optimizer |  Stage 2 — not in this repo |
+| JSON parameter bridge (optimizer → plugin) |  Stage 2 |
+| CI packaging / signed installers |  Planned |
 
 ## Repository layout
 
