@@ -1,0 +1,9 @@
+Digital Audio Signal Processing (3rd Edition)
+Author: Udo Zolzer
+Publisher: John Wiley & Sons, Ltd, Chichester, UK, 2022
+ISBN: 978-1-119-83267-6
+
+Key Topics Referenced in Balancr:
+1. Chapter 2 & 5: Parametric Equalization and Recursive Digital Audio Filters.
+2. Chapter 4: Dynamic Range Control (Compressors, Limiters, Knee characteristics, and Decoupled Ballistics).
+3. Chapter 8: Multirate Signal Processing and Crossover Filter Networks (Linkwitz-Riley LR-4).

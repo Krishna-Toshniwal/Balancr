@@ -1,0 +1,10 @@
+Introduction to Digital Filters with Audio Applications
+Author: Julius O. Smith III
+Affiliation: Center for Computer Research in Music and Acoustics (CCRMA), Stanford University
+Publisher: W3K Publishing, 2007
+Online Edition: https://ccrma.stanford.edu/~jos/filters/
+
+Key Contributions Referenced in Balancr:
+1. Analytical transfer function H(z) formulations for 2nd-order biquad peaking, low-shelf, and high-shelf filters.
+2. Derivation of analog-to-digital mapping via the Bilinear Transform with frequency pre-warping.
+3. Stability criteria for discrete-time recursive IIR filter networks.

@@ -1,0 +1,16 @@
+\documentclass{article}
+\usepackage{tikz}
+\usetikzlibrary{calc, positioning}
+\begin{document}
+\begin{tikzpicture}
+  \node[minimum width=6cm, minimum height=1cm, draw] (bridge) at (0, 4) {Bridge};
+  \node[minimum width=4cm, minimum height=1cm, draw] (eq) at (-1, 1) {EQ};
+  \coordinate[right=0.7cm of eq] (bus_eq);
+  \coordinate (bus_top) at (bridge.south -| bus_eq);
+  
+  \path (bridge.south); \pgfgetlastxy{\bx}{\by}
+  \path (bus_eq); \pgfgetlastxy{\eqx}{\eqy}
+  \path (bus_top); \pgfgetlastxy{\tx}{\ty}
+  \typeout{BUSTAG: bus_top_x=\tx, bus_top_y=\ty, bus_eq_x=\eqx, bus_eq_y=\eqy}
+\end{tikzpicture}
+\end{document}

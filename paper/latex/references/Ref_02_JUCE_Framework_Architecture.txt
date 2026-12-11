@@ -1,0 +1,10 @@
+JUCE Framework Architectural Guidelines and Technical Whitepaper
+Official Documentation & Class Reference (JUCE 7 / 8)
+URL: https://juce.com/learn/documentation
+
+Core Classes Utilized in Balancr:
+- juce::AudioProcessor: Base class for audio plugin processing loop.
+- juce::AudioProcessorValueTreeState (APVTS): Manages thread-safe parameter synchronization between the high-priority real-time audio thread and the message thread (GUI).
+- juce::dsp::IIR::Filter: Direct Form II transposed SIMD-accelerated biquad filter implementations.
+- juce::dsp::Compressor: Dynamics processing with attack/release smoothing.
+- juce::SmoothedValue: Atomic, glitch-free linear and exponential parameter smoothing to eliminate zipper noise.

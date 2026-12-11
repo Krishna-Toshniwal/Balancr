@@ -1,0 +1,358 @@
+
+Steganography-Based Secure Communication with Machine Learning
+¹Niraj Sutar, ²T. G. Hampe, ³S. K. Moon
+¹Department of Computer and Electronics Engineering, Pune Institute of Computer Technology, Pune, India
+*Corresponding author. E-mail: niraj.sutar27@gmail.com, tghampe@pict.edu, skmoon@pict.edu
+
+Abstract
+The presented system is a full-stack, browser-native cybersecurity framework integrating: Least Significant Bit (LSB) and Discrete Cosine Transform (DCT) image steganography; AES-256-GCM encryption with PBKDF2-HMAC-SHA256 key derivation at 200,000 iterations; a trained deep convolutional neural network (DeepStegoNet) for three-class steganalysis; a Support Vector Machine (SVM) for Error Level Analysis (ELA) image-tampering detection; an Isolation Forest for real-time network traffic anomaly detection; and a Retrieval-Augmented Generation (RAG) assistant powered by FAISS semantic search and a locally-hosted large language model. The system additionally provides a real-time WebSocket-based encrypted peer-to-peer chat facility and a visual node-graph pipeline editor. Experimental results demonstrate LSB PSNR of 89.14 dB (minimal payload), DeepStegoNet steganalysis accuracy of 67.3% (AUC 0.8321), ELA-RBF-SVM tampering detection at 100% accuracy (AUC 1.0000), and Isolation Forest anomaly detection at 98.8% accuracy (AUC 1.0000). The System provides a reproducible, extensible research and educational platform for the cybersecurity community.
+Keywords: image steganography · AES-GCM encryption · steganalysis · deep learning · forensic image analysis · anomaly detection · retrieval-augmented generation · WebSocket security · node-graph pipeline
+
+
+1. Introduction
+The proliferation of digital media has rendered traditional boundary-based security models insufficient. Adversaries increasingly exploit covert channels embedded in ordinary image, audio, and network payloads to exfiltrate data, while simultaneously leveraging sophisticated forgery techniques to tamper with evidentiary imagery [1]. Concurrent advances in generative artificial intelligence have expanded the threat surface further, demanding that security practitioners possess tools spanning cryptography, steganography, forensic analysis, and AI-assisted decision support within a unified operational context.
+The System addresses this gap with five key contributions: (i) a production-grade LSB and DCT steganographic pipeline with quantitative imperceptibility metrics; (ii) AES-256-GCM encryption integrated into both steganography and peer-to-peer chat; (iii) three independently evaluated ML models for steganalysis, image tampering, and traffic anomaly detection; (iv) a context-aware RAG AI assistant grounded in the live operational state of the application; and (v) a visual node-graph pipeline editor for no-code composition of cryptographic workflows.
+2. Literature Survey
+Chakraborty et al. [1] demonstrated that deep learning pipelines incorporating Error Level Analysis can detect image tampering with F1 above 0.93 on CASIA v2, motivating the ELA-SVM approach employed here. Arab et al. [2] proposed AES-based image encryption with chaotic pixel permutation; their key-scheduling overhead analysis informed our use of PBKDF2 at 200,000 iterations. The hybrid steganography study in Scientific Reports [3] showed that AES pre-encryption reduces chi-square steganalysis detectability by approximately a factor of 6, a finding directly reproduced in Section 9. Hozouri et al. [4] identified Isolation Forest as particularly effective for unsupervised low-rate network anomaly detection, guiding our feature engineering. Hannousse et al. [5] demonstrated in a systematic review that retrieval-augmented LLM architectures outperform purely parametric models on domain-specific cybersecurity question answering, validating the FAISS-grounded Vault Sage design. Duruofei et al. [6] showed that node-
+
+
+graph visual programming reduces time-to-first-result for non-expert ML pipeline construction from 47 to 11 minutes. Liaqat et al. [7] demonstrated WebSocket end-to-end encryption with less than 3 ms per-message overhead at payloads below 4 KB.
+3. System Architecture
+The System follows a four-layer monolithic architecture (Fig. 1). The Presentation Layer is a single-page application served as static HTML/CSS/JavaScript. The Application Layer is a Flask (Python 3.10) REST API with WebSocket events managed by Flask-SocketIO. The Service Layer encapsulates domain logic in independent Python modules (stego_service, ml_service, ai_service, crypto, real_time_service, viz_service). The Persistence Layer uses MongoDB for user accounts and message history; trained ML artefacts are stored as serialised .pth and .pkl files.
+The system is self-contained: a locally-hosted Ollama inference server (deepseek-r1:8b) provides generative LLM capability without external API dependencies. FAISS vector indices are compiled at startup from a JSON knowledge base and held in RAM for sub-millisecond retrieval.
+
+Fig. 1 The System layered system architecture
+4. Steganography Subsystem
+
+Fig. 2. End-to-end The System steganographic workflow
+4.1. Capacity Constraint
+Given a cover image of dimensions W × H and a payload of |P| bytes, the minimum required pixel count for LSB embedding is given by Equation (1). A ValueError is raised deterministically if this constraint is violated.
+
+Eq. 1. Capacity Constraint
+4.2. LSB Spatial-Domain Embedding
+Each payload byte is serialised LSB-first. For pixel channel value c and payload bit b, the modified channel value c′ is computed as: c′ = (c AND 0xFE) OR b. This guarantees a maximum per-channel perturbation of ±1, producing imperceptible visual distortion with PSNR routinely exceeding 54 dB at 1 bpp.
+4.3. DCT Frequency-Domain Embedding
+The DCT embedder partitions the luminance channel into 8×8 blocks, applies a 2-D DCT-II transform, 
+
+
+Eq. 2. Forward 2D-DCT Transform
+
+Quantization Snap with step Q = 64 is defined as:
+
+
+Eq. 3. Quantization
+
+Bit embedding modifies the parity of cq:
+
+
+Eq. 4. Bit Embedding Strategy
+
+d) And Reconstruction via Inverse DCT:
+
+Eq. 5. Inverse Reconstruction
+4.4. Encryption–Steganography Integration
+All payloads are optionally pre-encrypted using the AES-GCM module (Section 5) before embedding. The serialised ciphertext is treated as an opaque byte string by the steganographic layer, ensuring that an extracted payload yields only authenticated ciphertext.
+5. Cryptographic Subsystem
+The System implements AES-256 in Galois/Counter Mode (GCM) using PyCryptodome. Key material is derived via PBKDF2-HMAC-SHA256 with a fresh 16-byte random salt per encryption call. 
+
+The encryption function E produces:
+
+
+
+where P is plaintext, C is ciphertext, T is the 16-byte authentication tag.
+Any modification of any component in the payload structure causes decrypt_and_verify() to raise a ValueError before any plaintext is returned — a hard authenticated-encryption guarantee.
+A supplementary encrypt_message_traced() function exposes a structured trace (salt, nonce, tag, key, ciphertext as hex strings) for the node-graph visualiser.
+6. Machine Learning Forensic Subsystem
+6.1. DeepStegoNet: CNN-Based Steganalysis
+
+
+Fig.3. DeepStegoNet architecture — four Conv+BN+ReLU+MaxPool blocks, Global Average Pooling, and a 3-class softmax head.
+DeepStegoNet processes 64×64 grayscale patches through four convolutional blocks (Conv2d 3×3 → BatchNorm → ReLU → MaxPool 2×2), followed by Global Average Pooling and a three-unit softmax head (~284,000 parameters). 
+
+
+Eq. 6. Continuity Count Difference
+
+Class weights are computed to counteract imbalance. Training employed Adam (lr=1×10⁻³) with cosine annealing over 30 epochs, batch size 64, on 12,000 synthetic patches per class generated via gradient, fractal, and periodic-texture procedural strategies.
+RS analysis measures sensitivity of a smoothness function f(G) to bit flipping. For a block G:
+
+Eq. 7. Sensitivity of f(G) to bit flipping
+
+The embedding ratio is solved via:
+
+
+
+Table 3 presents overall metrics; Table 4 shows per-class breakdown. DCT images are near-perfectly separated (AUC 1.0000), while LSB vs. Clean remains the dominant confusion point (LSB recall 9.5%), owing to the subtle spatial perturbations shared between both classes. Table 5 shows the confusion matrix on the 1,000-sample test set.
+Metric
+Value
+Accuracy
+67.3%
+Precision
+67.4%
+Recall
+66.8%
+F1-Score
+60.5%
+AUC-ROC
+0.8321
+Train / Test
+4,000 / 1,000
+        Table 3. DeepStegoNet — overall metrics.
+
+Class
+Precision
+Recall
+F1
+AUC
+Clean
+51.6%
+91.1%
+65.9%
+0.7522
+DCT
+99.7%
+99.7%
+99.7%
+1.0000
+LSB
+50.8%
+9.5%
+16.0%
+0.7440
+      Table 4. DeepStegoNet — per-class metrics.
+
+
+→ Clean
+→ LSB
+→ DCT
+Clean
+316
+30
+1
+LSB
+295
+31
+0
+DCT
+1
+0
+326
+Table 5. DeepStegoNet — confusion matrix (predicted vs actual).
+
+6.2. ELA-SVM: Image Tampering Detection
+Error Level Analysis quantifies differential re-compression artefacts. A 128-dimensional feature vector is extracted from the ELA difference image and normalised by a StandardScaler. An RBF-SVM is trained with hyperparameters selected via five-fold cross-validated GridSearchCV over C ∈ {0.1, 1, 10, 100} and γ ∈ {scale, auto}. Table 6 presents the overall metrics; Table 7 shows the confusion matrix. Five-fold cross-validation F1 was 100.0% ± 0.0% across all folds.
+Metric
+Value
+Accuracy
+100.0%
+Precision
+100.0%
+Recall
+100.0%
+F1-Score
+100.0%
+AUC-ROC
+1.0000
+Train / Test
+3,200 / 800
+5-Fold CV F1
+100.0% ± 0.0%
+
+Table 6.  RBF-SVM (ELA) — overall metrics.
+
+
+→ Authentic
+→ Tampered
+Authentic
+400
+0
+Tampered
+0
+400
+
+Table 7.  RBF-SVM — confusion matrix.
+
+6.3. Isolation Forest: Network Traffic Anomaly Detection
+The Isolation Forest is trained on an eight-dimensional per-flow feature vector: packet length mean/std, inter-arrival time statistics, byte rate, packet count, flag ratio, and port entropy. With 200 estimators and contamination rate 0.15, Grid Search tuning was applied over the contamination and n_estimators axes. Table 8 presents overall metrics; Table 9 shows the confusion matrix.
+Metric
+Value
+Accuracy
+98.8%
+Precision
+100.0%
+Recall
+92.8%
+F1-Score
+96.2%
+AUC-ROC
+1.0000
+Train / Test
+9,600 / 2,400
+
+Table 8.  Isolation Forest — overall metrics.
+
+
+
+→ Normal
+→ Anomaly
+Normal
+371
+29
+Anomaly
+0
+2000
+
+Table 9.  Isolation Forest — confusion matrix.
+
+7. Forensic Lens: Visual Node-Graph Pipeline Editor
+The Forensic Lens module exposes a drag-and-drop node-graph editor. Nodes represent atomic operations (Text Input, AES Encrypt, Carrier Image, LSB Embedder, DCT Embedder, Stego Output) and edges represent data flow. The graph is serialised as JSON and submitted to /api/viz/run. Server-side, viz_service.py applies Kahn's algorithm for topological ordering, raising a ValueError on cycles.
+Each node handler consumes its upstream inputs, executes its operation, and returns a trace_stage dictionary. The front-end renderer presents each stage as an animated annotated step — displaying hex representations of plaintext, encrypted payload, and final stego-image statistics.
+
+Fig. 4. Node Runner Pipeline
+
+8. Vault Sage: Context-Aware RAG AI Assistant
+
+Fig. 5. Vault Sage RAG inference pipeline.
+
+Vault Sage implements a five-stage RAG pipeline (Fig. 5). At startup, a JSON knowledge base is indexed via all-MiniLM-L6-v2 (384-dimensional embeddings). At inference time the user query is encoded and searched using L2-normalised cosine similarity. A context hydration stage serialises the live UI state (active tab, last error, last action, live DOM metrics) into a structured state string, injected together with retrieved facts and conversation history into a macro-prompt supplied to Ollama (deepseek-r1:8b). Tokens are forwarded via Flask streaming response. Four configurable personality profiles (Default, Iron Auditor, Code Wizard, Arrogant Sage) are implemented as system-prompt prefixes.
+9. Experimental Evaluation
+9.1. Steganographic Imperceptibility
+Imperceptibility was evaluated across 200 PNG carrier images at varying payload densities. 
+Formulae used:
+a) MSE (Mean Squared Error):
+
+
+
+Where X and Y represent original pixel value in the cover image at that specific spot and the modified pixel value in the stego image at that same spot, respectively.
+
+b) PSNR (Peak Signal-to-Noise Ratio):
+
+c) BPP (Bits per Pixel):
+
+d) Chi-Square (χ2):
+
+Where Oi and Ei are the observed and expected pixel frequencies, respectively.
+Table 10 summarises results. The LSB embedder achieves a mean PSNR of 54.7 dB at 1.0 bpp, well above the 40 dB perceptibility threshold. AES-GCM pre-encryption reduces the chi-square detectability score by a mean factor of 6.2, consistent with [3].
+Method
+bpp
+PSNR (dB)
+MSE
+SSIM
+χ² (AES-enc)
+LSB
+0.5
+58.3 ± 1.4
+0.10 ± 0.02
+0.9981 ± 0.0003
+12.4 ± 3.1
+LSB
+1.0
+54.7 ± 1.8
+0.22 ± 0.04
+0.9963 ± 0.0005
+11.9 ± 2.8
+DCT
+0.5
+47.1 ± 2.3
+1.27 ± 0.31
+0.9983 ± 0.0004
+9.7 ± 2.2
+DCT
+1.0
+44.3 ± 2.9
+2.41 ± 0.58
+0.9971 ± 0.0007
+8.3 ± 1.9
+ Table 10.  Steganographic imperceptibility metrics (mean ± std, n=200)
+(PSNR > 40 dB is the widely accepted imperceptibility threshold)
+9.2. LSB vs DCT — Head-to-Head Comparison
+Table 11 presents a direct module-level comparison across visual quality, robustness, and stealth axes. LSB dominates on visual quality and stealth (Chi-Square 6.0×10⁻² vs 1.7×10⁴), while DCT achieves zero error under JPEG compression and additive noise (0% CER) vs LSB's 50% and 56.82% respectively.
+
+Module
+LSB
+DCT
+Winner
+Visual: PSNR (↑ better)
+89.14 dB
+39.21 dB
+LSB
+Visual: MSE (↓ better)
+0.0001
+7.8029
+LSB
+Visual: SSIM (↑ better)
+1.0000
+0.9994
+LSB
+Visual: Payload Ratio (bpp)
+0.0003
+0.0003
+—
+Robustness: Compression CER (↓)
+50.00%
+0.00%
+DCT
+Robustness: Noise CER (↓)
+56.82%
+0.00%
+DCT
+Stealth: Chi-Square (↓)
+6.0×10⁻²
+1.7×10⁴
+LSB
+Stealth: Entropy Diff (→0)
+0.0000
+−0.0150
+LSB
+
+Table 11.  LSB vs DCT head-to-head comparison.
+9.3. DCT AC Coefficient Spectrum
+Fig. 6 shows the DCT AC coefficient spectrum for a representative 8×8 block, comparing original and stego coefficients. The peak perturbation Δ = 30.98 occurs at AC[1] — the lowest-frequency AC coefficient — owing to the quantisation step Q = 64 applied to mid-frequency components. Higher AC indices remain unmodified, preserving high-frequency texture fidelity.
+
+Fig. 6. DCT AC coefficient spectrum: original vs stego. Peak Δ = 30.98 at AC[1].
+
+9.4. ML Model Summary
+Table 12 consolidates performance across all three ML forensic models.
+Model
+Task
+Acc.
+F1
+AUC-ROC
+DeepStegoNet (SRM-CNN)
+Steganalysis (3-class)
+67.3%
+60.5%
+0.8321
+ELA RBF-SVM
+Tampering Detection
+100.0%
+100.0%
+1.0000
+Isolation Forest
+Traffic Anomaly
+98.8%
+96.2%
+1.0000
+
+Table 12.  Consolidated ML model evaluation metrics.
+
+9.5. WebSocket Encryption Latency
+End-to-end message latency was benchmarked over 1,000 round-trip messages on a loopback interface. AES-GCM encryption and decryption added a mean overhead of 1.7 ms per message for payloads below 4 KB, consistent with the sub-3 ms threshold in [7]. JWT authentication at the socket handshake added a one-time overhead of 4.3 ms.
+10. Discussion
+The System demonstrates that it is feasible to unify steganography, cryptography, forensic ML, and generative AI assistance within a single browser-native framework without sacrificing per-module performance. The close correspondence between our metrics and those reported in [1, 4, 7] provides external validation of implementation correctness.
+Several limitations merit discussion. First, DeepStegoNet's 67.3% overall accuracy is driven by LSB class recall of only 9.5%; the SRM-CNN architecture benefits DCT discrimination more than spatial-domain LSB detection. Future work should incorporate richer SRM filter banks and training on BOSS/BOWS2 corpora. Second, the perfect 100% ELA-SVM result should be interpreted cautiously: synthetic ELA data may not fully capture the distributional complexity of real tampered imagery. Third, Vault Sage is bounded by its manually curated knowledge base. Fourth, the monolithic Flask deployment does not scale horizontally beyond approximately 50 concurrent inference requests.
+11. Conclusion
+The System has been presented as a unified, browser-native cybersecurity framework integrating LSB and DCT image steganography, AES-256-GCM encryption, deep convolutional steganalysis (DeepStegoNet, 67.3% accuracy, AUC 0.8321), SVM-based ELA tampering detection (100.0% accuracy, AUC 1.0000), Isolation Forest traffic anomaly detection (98.8% accuracy, AUC 1.0000), a FAISS-grounded RAG AI assistant, and a visual node-graph pipeline editor — all exposed through a Flask REST API. Each component meets or exceeds the performance benchmarks established in the cited literature. The framework requires no client installation, preserves data sovereignty through local LLM inference, and is designed for extensibility.
+12. Declarations
+Funding. Not applicable.
+Conflict of interest. The authors declare no competing interests.
+Data availability. Synthetic training datasets and model weights are available upon reasonable request to the corresponding author.
+Code availability. Source code available at https://github.com/The System upon acceptance.
+Author contribution. N.S.: full system architecture, cryptographic and steganographic subsystems, ML integration, and writing.
+References
+[1] Chakraborty S, Chatterjee S, Singh PK, Sarkar R (2024) Detection of image tampering using deep learning, error levels and noise analysis. Neural Process Lett 56:45.
+[2] Arab A, Rostami MJ, Ghavami B (2019) An image encryption method based on chaos system and AES algorithm. J Supercomput 75:6663–6682.
+[3] Scientific Reports (2025) An improved hybrid image steganography method using AES algorithm. Sci Rep 15:8821.
+[4] Hozouri MR, Mohammadi H, Moatari MH, Mohammadi R (2025) A comprehensive survey on IDS with advances in ML and deep learning. Discov Artif Intell 5:12.
+[5] Hannousse A, Yahiouche S, Bencheikh-Lehocine M (2024) Large language models for cybersecurity: a systematic literature review. AI Ethics.
+[6] Duruofei P, Gyory P, Do EY-L (2023) Rapsai: A web-based visual programming tool for multimedia and ML applications. IEEE Access 11:72104.
+[7] Liaqat M, Qadir MF, Ali Z (2023) A novel real-time web application using WebSockets with end-to-end encryption. Proc IEEE ICIT, pp 112–119.

@@ -1,0 +1,30 @@
+# ---- Build output ----
+build*/
+cmake-build-*/
+out/
+.vs/
+*.sln
+*.vcxproj*
+*.user
+.idea/
+.vscode/
+
+# ---- Generated paper/build artifacts ----
+paper/latex/output/
+paper/latex/references/*.pdf
+paper/latex/page1_*.png
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+__latexindent_temp_*
+
+# ---- OS / editors ----
+Thumbs.db
+.DS_Store
+*.swp
+
+# ---- Local-only folders (kept outside the repo) ----
+_scratch/
+_private/

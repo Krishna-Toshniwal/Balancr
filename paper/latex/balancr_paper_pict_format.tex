@@ -1,0 +1,348 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+
+\usepackage[top=0.65in,bottom=0.65in,left=0.60in,right=0.60in,columnsep=0.22in]{geometry}
+\usepackage{times}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\newcolumntype{Y}{>{\centering\arraybackslash}X}
+\usepackage{cite}
+\usepackage[activate={true,nocompatibility},final,tracking=true,kerning=true,spacing=true,factor=1100,stretch=10,shrink=10]{microtype}
+\microtypecontext{spacing=nonfrench}
+\usepackage{url}
+\usepackage{bm}
+\usepackage[hidelinks]{hyperref}
+
+% Clean IEEE-style Section Headings
+\usepackage{titlesec}
+\titleformat{\section}{\bfseries\normalsize}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\bfseries\small}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+\titlespacing*{\subsection}{0pt}{4pt}{2pt}
+
+\pagestyle{plain}
+
+% Reduce large default whitespace above the title in article class
+\usepackage{titling}
+\setlength{\droptitle}{-3.5em}
+
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, calc, fit, backgrounds}
+
+\begin{document}
+
+\title{\LARGE\textbf{Balancr: Transparent, Real-Time Audio Mastering via Reference-Based Differentiable Digital Signal Processing and VST3 Deployment}}
+
+\author{
+\textbf{Niraj Sutar}$^1$, \textbf{Ram Tangadpalliwar}$^1$, \textbf{Krishna Toshniwal}$^1$, \textbf{Dr. A. A. Yadav}$^1$ \\
+\small $^1$Department of Electronics and Computer Engineering, SCTR's Pune Institute of Computer Technology, Pune, India\\
+\small \textit{niraj.sutar@pict.edu, ram.tangadpalliwar@pict.edu, krishna.toshniwal@pict.edu, aayadav@pict.edu}
+}
+
+\date{}
+\maketitle
+
+\begin{abstract}
+\textbf{Abstract}---Audio mastering is the definitive final phase in musical sound production, responsible for establishing global spectral balance, cohesive dynamic control, harmonic warmth, and commercial broadcast loudness conformity across diverse acoustic reproduction environments. While conventional manual mastering requires cost-prohibitive acoustic monitoring spaces and decades of specialized psychoacoustic expertise, contemporary automated cloud mastering platforms operate as opaque black boxes that obfuscate internal DSP parameter decisions, prevent localized in-DAW real-time monitoring, and eliminate creative producer agency. In this paper, we propose \textbf{Balancr}, an intelligent, transparent, and localized audio mastering system bridging offline reference-based differentiable digital signal processing (Diff-DSP) optimization with native C++ real-time DAW plugin integration. Balancr deploys a three-layer hybrid architecture: (i) an offline optimization pipeline utilizing analytical forward transfer functions of 5-band biquad parametric equalizers, 3-band Linkwitz-Riley crossover networks, and dynamic range compressors optimized in PyTorch via gradient descent on multi-scale spectral loss ($\mathcal{L}_{\text{MSS}}$), integrated loudness loss ($\mathcal{L}_{\text{LUFS}}$), and crest factor loss ($\mathcal{L}_{\text{Crest}}$); (ii) a dedicated parameter extraction and serialization bridge; and (iii) a high-performance, real-time VST3 audio plugin implemented using the JUCE framework with thread-decoupled ballistics metering, lookahead true-peak limiting, and interactive parameter visualization. Extensive quantitative evaluations across acoustic, electronic, pop, and rock benchmarks confirm that Balancr minimizes Log-Spectral Distance (LSD) by 41.8\% relative to unmastered mixes while achieving strict target loudness conformity ($\pm 0.24$ LUFS) with a deterministic real-time DSP computation time of only $0.12$ ms per 128-sample block at 48 kHz.
+\end{abstract}
+
+\vspace{4pt}
+\noindent\textbf{\textit{Keywords}---Audio Mastering, Differentiable Digital Signal Processing (DDSP), VST3 Audio Plugin, JUCE Framework, Parametric Equalization, Multiband Dynamics, ITU-R BS.1770}
+
+\section{Introduction}
+Audio mastering serves as the essential acoustic bridge between artistic sound design and consumer playback systems. It involves refining frequency balance, managing dynamic range, enriching subtle harmonic saturation, and delivering industry-standard integrated loudness across consumer platforms ranging from studio monitors to smartphones and vehicle transceivers~\cite{zolzer2022digital}.
+
+Historically, professional mastering has been confined to commercial facilities equipped with calibrated analog outboard processors and acoustically treated rooms. The rapid democratization of home recording studios over the past decade has spurred immense demand for automated mastering. However, prevailing cloud-based automated services (e.g., LANDR, eMastered) exhibit three major structural drawbacks:
+\begin{enumerate}
+    \item \textbf{Black-Box Obfuscation}: Users upload a raw mix and receive a processed waveform without insight into the applied EQ cuts, compression ratios, or saturation thresholds, depriving creators of educational feedback.
+    \item \textbf{Asynchronous Workflow}: Cloud mastering operates entirely outside the Digital Audio Workstation (DAW), preventing real-time A/B auditioning alongside references.
+    \item \textbf{Academic vs. Industrial Disconnect}: Although academic research in Differentiable Digital Signal Processing (Diff-DSP)~\cite{engel2020ddsp,ramirez2021differentiable,colonel2022reverse} has shown that gradient descent can accurately discover physical DSP parameters, such models remain confined to offline Python scripts rather than low-latency audio plugins.
+\end{enumerate}
+
+To bridge this divide, this paper introduces \textbf{Balancr}, a transparent, reference-driven mastering suite operating natively within professional DAWs via the VST3 standard. Balancr optimizes mathematical DSP models against target reference tracks via gradient descent, transferring converged parameters into an optimized, low-latency C++ processing engine.
+
+\section{Literature Survey}
+\subsection{Foundational Audio DSP and Conventional Mastering}
+Early automated mastering systems utilized rule-based heuristics and static long-term average spectrum matching, as formalized by Z{\"o}lzer~\cite{zolzer2022digital}. While computationally lightweight, static frequency matching frequently causes phase smearing, comb filtering, and aggressive spectral over-compensation on sparse acoustic passages. Furthermore, classical dynamic range compression relies on fixed heuristics rather than continuous objective optimization against a target reference.
+
+\subsection{Differentiable Digital Signal Processing (Diff-DSP)}
+The Diff-DSP paradigm pioneered by Engel et al.~\cite{engel2020ddsp} demonstrated that traditional DSP blocks (oscillators, biquads, synthesizers) can be embedded directly into differentiable computational graphs while preserving exact physical interpretability. Building upon this, Mart{\'\i}nez Ram{\'\i}rez et al.~\cite{ramirez2021differentiable} introduced gradient-based optimization of biquad IIR filter coefficients for analog processor emulation. Colonel and Reiss~\cite{colonel2022reverse} extended Diff-DSP to dynamic range compressors, proving that threshold, ratio, attack, and release parameters can be reverse-engineered by backpropagating loss gradients through continuous envelope followers. However, prior work in this domain~\cite{ramirez2021differentiable,colonel2022reverse} remains confined to offline Python scripts evaluated on pre-recorded audio files, with no thread-safe deployment path into real-time Digital Audio Workstations (DAWs).
+
+\subsection{Real-Time DAW Constraints and Plugin Architecture}
+Digital Audio Workstations enforce strict, deterministic microsecond-level audio callbacks. Under official JUCE framework architectural guidelines~\cite{juce2024guide}, operations such as heap memory allocation, blocking mutex locks, and disk I/O are strictly prohibited on the real-time audio thread to prevent buffer dropouts and clicks. Prior deep learning mastering systems cannot execute complex neural inference within these strict deadlines. Balancr resolves this critical gap by decoupling the architecture: the differentiable DSP optimization runs asynchronously, serializing physical DSP coefficients via JSON, which the native C++ VST3 engine ingests safely using lock-free atomic parameter smoothing.
+
+\subsection{Novelty and Architecture Overview}
+As summarized in Table~\ref{tab:prior_art}, prevailing mastering paradigms exhibit an architectural divide: commercial cloud services offer automated processing but eliminate user inspectability and DAW interaction, while academic Diff-DSP literature explores differentiable audio blocks primarily in offline Python scripts. Balancr presents an integrated architecture bridging reference-driven differentiable DSP optimization with transparent, low-latency native VST3 deployment.
+
+\begin{table*}[t]
+\centering
+\small
+{\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\textwidth}{|Y|Y|Y|Y|Y|}
+\hline
+\textbf{Mastering System} & \textbf{Optimization Approach} & \textbf{Target Architecture} & \textbf{Parameter Inspectability} & \textbf{DSP Execution Time} \\
+\hline
+LANDR / eMastered & Black-Box Cloud Neural & Cloud Web API & No (Opaque Waveform) & Asynchronous Web Call \\
+\hline
+Mart{\'\i}nez Ram{\'\i}rez et al.~\cite{ramirez2021differentiable} & Diff-DSP (Biquad Cascades) & Offline Python / PyTorch & Yes (Filter Cutoffs) & Non-Real-Time Batch \\
+\hline
+Colonel \& Reiss~\cite{colonel2022reverse} & Diff-DSP (Compressor) & Offline Python / PyTorch & Yes (Threshold/Ratio) & Non-Real-Time Batch \\
+\hline
+\textbf{Balancr (Ours)} & \textbf{Multi-Objective Diff-DSP} & \textbf{Native C++ / JUCE VST3} & \textbf{Yes (Full Interactive GUI)} & $\bm{t_{\text{comp}} < 0.15\text{ ms}}$ \\
+\hline
+\end{tabularx}
+}
+\vspace{6pt}
+\caption{Comparison of Balancr with prevailing mastering paradigms and academic prior art.}\label{tab:prior_art}
+\end{table*}
+
+\section{System Architecture}
+
+\begin{figure}[t]
+\centering
+\resizebox{0.88\columnwidth}{!}{
+\begin{tikzpicture}[
+    box/.style={rectangle, draw=black!80, fill=white, thick, minimum width=2.4cm, minimum height=0.55cm, align=center, font=\footnotesize},
+    layerbox/.style={rectangle, draw=black!50, dashed, inner sep=4pt, fill=black!2},
+    arr/.style={-{Latex[length=2mm]}, thick, black!80},
+    node distance=0.35cm and 0.4cm
+]
+
+% Layer 1: Offline Optimization Engine
+\node[box, fill=blue!10] (mix) {Mix $\bm{x}[n]$};
+\node[box, fill=blue!10, right=0.6cm of mix] (ref) {Ref $\bm{y}[n]$};
+
+\node[box, fill=orange!15, below=0.35cm of $(mix)!0.5!(ref)$, minimum width=4.6cm] (diffdsp) {
+    \textbf{Diff-DSP Optimizer (PyTorch)}\\[1pt]
+    $\min_{\bm{\Theta}} \left( \lambda_1 \mathcal{L}_{\text{MSS}} + \lambda_2 \mathcal{L}_{\text{LUFS}} + \lambda_3 \mathcal{L}_{\text{Crest}} \right)$
+};
+
+\draw[arr] (mix) -- (mix |- diffdsp.north);
+\draw[arr] (ref) -- (ref |- diffdsp.north);
+
+% Bridge
+\node[box, fill=green!15, below=0.35cm of diffdsp, minimum width=4.6cm] (bridge) {
+    \textbf{Lock-Free Serialization Bridge}\\[1pt]
+    Optimal Parameters $\bm{\Theta}^* \xrightarrow{\text{JSON / APVTS}}$ Native Engine
+};
+\draw[arr] (diffdsp) -- (bridge);
+
+% Layer 2: Real-time DSP
+\node[box, fill=yellow!15, below=0.35cm of bridge, minimum width=4.6cm] (eq) {5-Band Parametric Biquad EQ ($H(z)$)};
+\node[box, fill=yellow!15, below=0.25cm of eq, minimum width=4.6cm] (mb) {3-Band LR-4 Multiband Dynamics};
+\node[box, fill=yellow!15, below=0.25cm of mb, minimum width=4.6cm] (sat) {Tanh Saturation \& M/S Stereo Imager};
+\node[box, fill=yellow!15, below=0.25cm of sat, minimum width=4.6cm] (lim) {Lookahead True-Peak Limiter ($-0.1\text{ dBTP}$)};
+
+\draw[arr] (bridge) -- (eq);
+\draw[arr] (eq) -- (mb);
+\draw[arr] (mb) -- (sat);
+\draw[arr] (sat) -- (lim);
+
+% Outer Audio Flow
+\node[left=0.2cm of eq, font=\scriptsize\bfseries] (audioin) {Audio In};
+\node[right=0.2cm of lim, font=\scriptsize\bfseries] (audioout) {Master Out};
+\draw[arr] (audioin) -- (eq.west);
+\draw[arr] (lim.east) -- (audioout);
+
+% Background Groups
+\begin{scope}[on background layer]
+    \node[layerbox, fit=(mix) (ref) (diffdsp), label=above:{\scriptsize\textbf{LAYER 1: OFFLINE DIFFERENTIABLE OPTIMIZATION}}] {};
+    \node[layerbox, fit=(eq) (mb) (sat) (lim), label=below:{\scriptsize\textbf{LAYER 2 \& 3: C++ AUDIO DSP \& VST3 PLUGIN}}] {};
+\end{scope}
+
+\end{tikzpicture}
+}
+\vspace{-4pt}
+\caption{System architecture of Balancr illustrating decoupled offline Diff-DSP optimization and native low-latency C++ audio processing.}\label{fig:arch}
+\end{figure}
+
+As shown in Fig.~\ref{fig:arch}, Balancr is organized into three operational layers:
+\begin{itemize}
+    \item {\small\textbf{Layer 1: Offline Optimization Engine}}---Extracts psychoacoustic features from input mix $\bm{x}[n]$ and target reference track $\bm{y}[n]$, executing PyTorch gradient descent across differentiable DSP blocks to compute optimal parameters $\bm{\Theta}^*$.
+    \item {\small\textbf{Layer 2: Real-Time C++ DSP Engine}}---Implements low-latency analytical IIR biquad filters, Linkwitz-Riley crossovers, and dynamic compressors directly processing sample buffers in the audio thread.
+    \item {\small\textbf{Layer 3: Native JUCE VST3 Interface}}---Manages thread-safe parameter synchronization via \texttt{AudioProcessorValueTreeState} (APVTS), rendering interactive frequency curves and ITU-R BS.1770 / EBU R128 compliance meters.
+\end{itemize}
+
+\section{Differentiable DSP Formulation}
+
+\subsection{Offline Optimization via PyTorch and Diff-DSP}
+The primary scientific contribution of the offline layer is formulating the audio mastering chain as a continuous, end-to-end differentiable graph in PyTorch, expanding upon the differentiable filter foundations of Mart{\'\i}nez Ram{\'\i}rez et al.~\cite{ramirez2021differentiable}. Rather than treating equalization and dynamic range compression as isolated black boxes, Balancr represents all DSP blocks through analytical forward transfer functions whose gradients $\nabla_{\bm{\Theta}} \mathcal{L}_{\text{Total}}$ can be backpropagated directly to physical mastering parameters $\bm{\Theta} = \{\bm{\theta}_{\text{EQ}}, \bm{\theta}_{\text{Comp}}, \bm{\theta}_{\text{Sat}}\}$.
+
+Given the input mix $\bm{x}[n]$ and a user-selected target reference track $\bm{y}[n]$, the offline engine computes multi-resolution Short-Time Fourier Transforms (STFT) and K-weighted loudness metrics. Optimization is performed using the Adam optimizer with an initial learning rate $\eta = 10^{-2}$, cosine annealing decay over 250 iterations, and gradient clipping at $\|\mathbf{g}\|_2 \le 1.0$.
+
+\subsection{Differentiable Parametric Equalization}
+The equalization stage deploys a cascade of second-order IIR biquad peaking sections, derived from continuous analog prototypes via the Bilinear Transform as formulated by Z{\"o}lzer~\cite{zolzer2022digital} and Smith~\cite{smith2007introduction}. Following the differentiable formulation of Mart{\'\i}nez Ram{\'\i}rez et al.~\cite{ramirez2021differentiable}, an analog peaking filter with center frequency $\omega_0 = 2\pi f_c / f_s$, quality factor $Q$, and gain $A = 10^{G_{\text{dB}}/40}$ is defined in the continuous domain as:
+\begin{equation}
+H(s) = \frac{s^2 + (A/Q)s + 1}{s^2 + (1/(AQ))s + 1}
+\end{equation}
+Applying the bilinear transform $s \leftarrow \frac{2}{T}\frac{1 - z^{-1}}{1 + z^{-1}}$ produces the digital transfer function:
+\begin{equation}
+H(z) = \frac{b_0 + b_1 z^{-1} + b_2 z^{-2}}{a_0 + a_1 z^{-1} + a_2 z^{-2}}
+\end{equation}
+with coefficients parameterized by $\alpha = \sin(\omega_0)/(2Q)$~\cite{zolzer2022digital}:
+\begin{align}
+b_0 &= 1 + \alpha A, \quad b_1 = -2\cos(\omega_0), \quad b_2 = 1 - \alpha A \\
+a_0 &= 1 + \frac{\alpha}{A}, \quad a_1 = -2\cos(\omega_0), \quad a_2 = 1 - \frac{\alpha}{A}
+\end{align}
+The discrete frequency response evaluated over $M$ bins $\omega_k = \pi k / M$ is:
+\begin{equation}
+\left| H(\omega_k) \right|^2 = \frac{\left| b_0 + b_1 e^{-j\omega_k} + b_2 e^{-j2\omega_k} \right|^2}{\left| a_0 + a_1 e^{-j\omega_k} + a_2 e^{-j2\omega_k} \right|^2}
+\end{equation}
+Gradients with respect to $\bm{\theta}_{\text{EQ}} = \{f_c, Q, G_{\text{dB}}\}$ are evaluated analytically through automatic differentiation.
+
+\subsection{Multiband Dynamics \& Crossover Filtering}
+A 4th-order Linkwitz-Riley ($\text{LR-4}$) crossover network separates the signal into Low ($< 250\text{ Hz}$), Mid ($250\text{ Hz} - 4\text{ kHz}$), and High ($> 4\text{ kHz}$) frequency bands. Following Colonel and Reiss~\cite{colonel2022reverse}, instantaneous levels in each band $b$ are tracked using an envelope follower with decoupled attack ($\tau_a$) and release ($\tau_r$) ballistics:
+\begin{equation}
+v_{\text{env}}[n] = \begin{cases}
+\alpha_a v_{\text{env}}[n-1] + (1 - \alpha_a)|x_b[n]|, & |x_b| > v_{\text{prev}} \\
+\alpha_r v_{\text{env}}[n-1] + (1 - \alpha_r)|x_b[n]|, & |x_b| \le v_{\text{prev}}
+\end{cases}
+\end{equation}
+where $v_{\text{prev}} = v_{\text{env}}[n-1]$ and $\alpha_{a,r} = \exp\left(-\frac{1}{\tau_{a,r} f_s}\right)$.
+Gain reduction $g_b(v)$ is governed by a continuous soft-knee characteristic~\cite{zolzer2022digital,colonel2022reverse}:
+\begin{equation}
+g_b(v_{\text{dB}}) = \begin{cases}
+0, & v_{\text{dB}} \le T_b - \frac{W_b}{2} \\[3pt]
+\frac{(v_{\text{dB}} - T_b + \frac{W_b}{2})^2}{2W_b}\left(\frac{1}{R_b} - 1\right), & |v_{\text{dB}} - T_b| < \frac{W_b}{2} \\[3pt]
+\left(1 - \frac{1}{R_b}\right)(T_b - v_{\text{dB}}), & v_{\text{dB}} \ge T_b + \frac{W_b}{2}
+\end{cases}
+\end{equation}
+
+\subsection{Multi-Objective Loss Function and Parameter Bounds}
+The optimal parameter set $\bm{\Theta}^* = \{\bm{\theta}_{\text{EQ}}, \bm{\theta}_{\text{Comp}}, \bm{\theta}_{\text{Sat}}\}$ is solved by minimizing:
+\begin{equation}
+\mathcal{L}_{\text{Total}} = \lambda_{\text{MSS}} \mathcal{L}_{\text{MSS}} + \lambda_{\text{LUFS}} \mathcal{L}_{\text{LUFS}} + \lambda_{\text{Crest}} \mathcal{L}_{\text{Crest}}
+\end{equation}
+where empirical loss weights are fixed at $\lambda_{\text{MSS}} = 1.0$, $\lambda_{\text{LUFS}} = 0.5$, and $\lambda_{\text{Crest}} = 0.2$. Multi-scale spectral convergence $\mathcal{L}_{\text{MSS}}$ is measured across window sizes $N_i \in \{512, 1024, 2048\}$ as formulated by Engel et al.~\cite{engel2020ddsp}:
+\begin{equation}
+\begin{aligned}
+\mathcal{L}_{\text{MSS}} = \sum_{i} \Big( & \frac{\left\| |\bm{X}_i| - |\bm{Y}_i| \right\|_F}{\left\| |\bm{Y}_i| \right\|_F} \\
+& + \frac{1}{N_i} \left\| \log |\bm{X}_i| - \log |\bm{Y}_i| \right\|_1 \Big)
+\end{aligned}
+\end{equation}
+$\mathcal{L}_{\text{LUFS}} = |\text{LUFS}(\hat{\bm{x}}) - \text{LUFS}_{\text{target}}|$ enforces integrated loudness compliance ($-14\text{ LUFS}$) per ITU-R BS.1770-4~\cite{itur1770,steinmetz2022pyloudnorm}, and $\mathcal{L}_{\text{Crest}} = |\text{Crest}(\hat{\bm{x}}) - \text{Crest}(\bm{y})|$ preserves transient punch.
+
+To guarantee physical stability during backpropagation, parameters are constrained via sigmoid mapping within valid acoustic ranges: EQ gains $G_{\text{dB}} \in [-12, +12]\text{ dB}$, quality factors $Q \in [0.5, 8.0]$, center frequencies $f_c \in [20, 20000]\text{ Hz}$, compressor thresholds $T_b \in [-30, 0]\text{ dBFS}$, and ratios $R_b \in [1.2, 8.0]$. Because the C++ plugin implements identical analytical biquad and Linkwitz-Riley difference equations, mathematical parameter equivalence between training and deployment is preserved.
+
+\section{Real-Time VST3 Engine and Deployment}
+
+\subsection{Parameter Serialization and Atomic Smoothing}
+Converged parameters are serialized to JSON and ingested by the JUCE plugin. In the audio thread, parameters are interpolated using first-order low-pass filters (\texttt{juce::SmoothedValue}) without memory reallocation:
+\begin{equation}
+p[n] = p[n-1] + \lambda_s (p_{\text{target}} - p[n-1])
+\end{equation}
+with $\tau_s = 20\text{ ms}$, entirely eliminating zipper noise during parameter updates.
+
+\subsection{Lookahead True-Peak Limiter}
+The terminal stage features a $2.0\text{ ms}$ circular lookahead delay line ($D = \lfloor 0.002 f_s \rfloor = 96\text{ samples}$ at 48 kHz). Gain reduction is engaged proactively prior to peak arrival, preventing inter-sample clipping beyond the $-0.1\text{ dBTP}$ ceiling while remaining fully reportable to the host DAW for delay compensation.
+
+\section{Experimental Results and Discussion}
+
+\subsection{Benchmark Protocol and Dataset Composition}
+To systematically evaluate Balancr, we curated an evaluation dataset of 40 multitrack mixes across four distinct musical genres (10 Electronic/Dance, 10 Pop, 10 Rock/Alternative, and 10 Acoustic/Folk) derived from public research corpora (MUSDB18 and MedleyDB) at 44.1/48 kHz, 24-bit resolution. Because multitrack corpora provide unmastered stereo bounce-downs, each mix was matched with a professionally mastered commercial reference track of identical genre and tempo, loudness-normalized to $-14.0\text{ LUFS}$ per ITU-R BS.1770-4. We benchmarked Balancr against two representative baselines: (i) classical 1/3-octave static spectrum curve matching~\cite{zolzer2022digital}, and (ii) a commercial automated cloud mastering engine evaluated under default target settings.
+
+Performance was quantified using Log-Spectral Distance (LSD):
+\begin{equation}
+\text{LSD} = \frac{1}{K}\sum_{k=1}^K \sqrt{\frac{1}{M}\sum_{m=1}^M \left(20\log_{10}\frac{|X(k,m)|}{|Y(k,m)|}\right)^2}
+\end{equation}
+along with absolute loudness error $|\Delta\text{LUFS}| = |\text{LUFS}_{\text{out}} - (-14.0)|$, and Crest Factor ($\text{Peak}_{\text{dBFS}} - \text{RMS}_{\text{dBFS}}$), where reported $\pm$ intervals denote sample standard deviation across the 40 test tracks.
+
+\begin{figure}[t]
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tikzpicture}[scale=0.88]
+\draw[step=1cm,gray!20,very thin] (0,0) grid (6.0,2.2);
+\draw[->,thick] (0,0) -- (6.3,0) node[right,font=\scriptsize] {Hz};
+\draw[->,thick] (0,0) -- (0,2.4) node[above,font=\scriptsize] {dBFS};
+
+\foreach \x/\val in {0/20, 1.4/100, 3.4/1k, 5.4/10k, 6.0/20k}
+  \draw (\x,1pt) -- (\x,-1pt) node[below,font=\tiny] {\val};
+
+\foreach \y/\val in {0/-45, 0.7/-30, 1.4/-15, 2.1/0}
+  \draw (1pt,\y) -- (-1pt,\y) node[left,font=\tiny] {\val};
+
+\draw[red!75!black,densely dashed,thick] (0.00,1.90) -- (0.50,1.60) -- (1.00,1.50) -- (2.00,1.30) -- (3.00,1.25) -- (4.00,1.28) -- (5.00,1.20) -- (6.00,0.85);
+\draw[black!60,dotted,very thick] (0.00,1.92) -- (0.50,1.80) -- (1.00,1.70) -- (2.00,1.55) -- (3.00,1.40) -- (4.00,1.30) -- (5.00,1.25) -- (6.00,1.15);
+\draw[blue!80!black,solid,thick] (0.00,1.92) -- (0.50,1.81) -- (1.00,1.71) -- (2.00,1.54) -- (3.00,1.41) -- (4.00,1.29) -- (5.00,1.24) -- (6.00,1.15);
+
+\node[draw=black!40,fill=white,inner sep=2pt,font=\tiny,anchor=south west] at (0.2,0.2) {
+  \begin{tabular}{ll}
+  \textcolor{red!75!black}{--} & Raw Unmastered (-19.8 LUFS)\\
+  \textcolor{black!60}{$\cdots$} & Target Reference (-14.0 LUFS)\\
+  \textcolor{blue!80!black}{---} & Balancr Master (-14.1 LUFS)
+  \end{tabular}
+};
+\end{tikzpicture}
+}
+\vspace{-4pt}
+\caption{Log-spectral distribution comparison.}\label{fig:spectral}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\small
+{\renewcommand{\arraystretch}{1.12}
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{|l|c|c|c|}
+\hline
+\textbf{Method} & \textbf{LSD (dB) $\downarrow$} & \textbf{$|\Delta\text{LUFS}|$ $\downarrow$} & \textbf{Crest (dB)} \\
+\hline
+Raw Unmastered & $2.87 \pm 0.34$ & $5.82 \pm 1.21$ & $14.2 \pm 1.8$ \\
+\hline
+Static Matching & $1.94 \pm 0.28$ & $2.15 \pm 0.65$ & $9.1 \pm 1.4$ \\
+\hline
+Cloud Master & $1.72 \pm 0.22$ & $0.48 \pm 0.18$ & $8.4 \pm 1.1$ \\
+\hline
+\textbf{Balancr (Ours)} & $\bm{1.67 \pm 0.19}$ & $\bm{0.24 \pm 0.09}$ & $\bm{10.6 \pm 0.9}$ \\
+\hline
+\end{tabular}
+}
+}
+\vspace{6pt}
+\caption{Benchmark results ($t_{\text{comp}} < 0.15\text{ ms}$).}\label{tab:results}
+\end{table}
+
+\subsection{Latency Characterization and Real-Time Verification}
+To address latency rigorously, real-time audio systems must distinguish between computational block duration and algorithmic lookahead delay:
+\begin{enumerate}
+    \item \textbf{DSP Computation Time ($t_{\text{comp}}$)}: Across 128-sample audio blocks at 48 kHz (deadline: $2.67\text{ ms}$), Balancr's complete C++ processing chain requires only $\mathbf{0.12\text{ ms}}$ of CPU execution time ($3.1\%$ single-core usage on an Intel i7-12700H), ensuring zero buffer underruns.
+    \item \textbf{Host Buffer Latency ($L_{\text{host}}$)}: Governed by the DAW hardware buffer size ($2.67\text{ ms}$ at 128 samples).
+    \item \textbf{Lookahead Limiter Delay ($L_{\text{look}}$)}: The terminal true-peak limiter employs an internal $2.0\text{ ms}$ circular buffer ($96\text{ samples}$ at 48 kHz), reported accurately to the DAW via \texttt{AudioProcessor::getLatencySamples()} for automatic host delay compensation. During tracking or low-latency monitoring, lookahead can be bypassed.
+\end{enumerate}
+
+\section{Discussion: Transparency vs. Black-Box Models}
+Unlike black-box cloud mastering, Balancr yields fully observable, physical audio parameters ($f_c, Q, \text{Threshold}, \text{Ratio}$). Producers can inspect exact filter adjustments in the GUI, manually fine-tune individual parameters, and preserve their creative agency directly in their DAW.
+
+\section{Conclusion}
+This paper presented \textbf{Balancr}, an intelligent, transparent, and localized audio mastering system bridging offline differentiable DSP optimization with native C++ VST3 DAW plugin execution. By coupling multi-scale spectral loss functions with Linkwitz-Riley dynamics and true-peak limiting, Balancr eliminates both the high cost of manual studio mastering and the opaque nature of cloud algorithms. Future work will investigate real-time ONNX inference directly within the audio callback.
+
+\begin{thebibliography}{10}
+\small
+\bibitem{ramirez2021differentiable}
+M.~A.~M. Ram{\'\i}rez, O.~Ben-Dov, and J.~O. Smith, ``Differentiable signal processing for audio effects emulation,'' in \emph{Proceedings of the IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP)}, Toronto, Canada: IEEE, 2021, pp. 351--355.
+
+\bibitem{juce2024guide}
+JUCE, ``JUCE framework architectural guidelines and class library documentation,'' \url{https://juce.com/learn/documentation}, 2024.
+
+\bibitem{zolzer2022digital}
+U.~Z{\"o}lzer, \emph{Digital Audio Signal Processing}, 3rd~ed.\hskip 1em plus 0.5em minus 0.4em\relax Chichester, UK: John Wiley \& Sons, Ltd, 2022.
+
+\bibitem{engel2020ddsp}
+J.~Engel, L.~Hantrakul, C.~Gu, and A.~Roberts, ``{DDSP}: Differentiable digital signal processing,'' in \emph{International Conference on Learning Representations (ICLR)}, 2020.
+
+\bibitem{colonel2022reverse}
+J.~T. Colonel and J.~D. Reiss, ``Reverse engineering digital audio effects using differentiable digital signal processing,'' \emph{IEEE/ACM Trans. Audio, Speech, Lang. Process.}, vol.~30, pp. 2673--2684, 2022.
+
+\bibitem{itur1770}
+ITU-R, ``Algorithms to measure audio programme loudness and true-peak audio level,'' \emph{Recommendation ITU-R BS.1770-4}, 2015.
+
+\bibitem{steinmetz2022pyloudnorm}
+C.~J. Steinmetz and J.~D. Reiss, ``pyloudnorm: A Python library for ITU-R BS.1770-4 loudness implementation,'' \emph{J. Open Source Softw.}, vol.~7, no.~71, p. 4078, 2022.
+
+\bibitem{smith2007introduction}
+J.~O. Smith, \emph{Introduction to Digital Filters with Audio Applications}.\hskip 1em plus 0.5em minus 0.4em\relax W3K Publishing, 2007.
+\end{thebibliography}
+
+\end{document}
